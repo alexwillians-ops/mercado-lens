@@ -336,6 +336,13 @@ td.tc-hist{text-align:center}
 .mk-name{font-size:15px;color:var(--txt);word-break:break-word}
 .mk-sub{font-family:'DM Mono',monospace;font-size:11px;color:var(--t2);margin-top:3px}
 .mk-price{background:var(--s2);border:1px solid var(--bd);border-radius:8px;padding:8px 10px;color:var(--txt);font-family:'DM Mono',monospace;font-size:13px;cursor:pointer;flex-shrink:0}
+.mk-search{display:flex;align-items:center;gap:8px;margin:10px 12px 0;padding:0 12px;background:var(--s1);border:1px solid var(--bd2);border-radius:10px}
+.mk-search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--txt);font-size:16px;padding:12px 0;font-family:inherit}
+.mk-search input::-webkit-search-cancel-button{-webkit-appearance:none;display:none}
+.mk-search button{background:none;border:0;color:var(--t2);font-size:16px;padding:6px;cursor:pointer}
+.mk-tag{font-family:'DM Mono',monospace;font-size:10px;color:var(--grn);margin-left:6px;white-space:nowrap}
+.mk-cart-h{display:flex;justify-content:space-between;align-items:center;padding:14px 12px;margin-top:14px;background:var(--s2);border:1px dashed var(--bd2);border-radius:10px;color:var(--grn);font-size:14px;cursor:pointer;user-select:none}
+.mk-vazio{padding:28px 12px;text-align:center;color:var(--t2);font-size:14px}
 .mk-foot{padding:14px 16px;border-top:1px solid var(--bd);background:var(--s0)}
 
 /* ── CELULAR (o PC continua igual) ── */
@@ -2297,6 +2304,7 @@ function abreMercado() {
   let ov = document.getElementById('mk-overlay');
   if (!ov) { ov = document.createElement('div'); ov.id = 'mk-overlay'; ov.className = 'mk-over'; document.body.appendChild(ov); }
   document.body.style.overflow = 'hidden';
+  MK_BUSCA = ''; MK_ABERTO = false;
   renderMercadoModo();
 }
 function fechaMercado() {
@@ -2305,47 +2313,97 @@ function fechaMercado() {
   if (currentView === 'lista') updateLista();
 }
 function mkPrecoDe(p) { const l = LISTAS.listas[LISTAS.atual]; return l.precos && l.precos[p.produto] > 0 ? l.precos[p.produto] : p.ultimoPreco; }
-function renderMercadoModo() {
+let MK_BUSCA = '', MK_ABERTO = false;
+const _mkNorm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+function mkItemHtml(p, i, tag) {
+  const l = LISTAS.listas[LISTAS.atual];
+  const q = LISTA[p.produto] || 0, pr = mkPrecoDe(p), done = !!l.carrinho[p.produto], real = l.precos[p.produto] > 0;
+  return `<div class="mk-item ${done ? 'done' : ''}" onclick="mkToggle(${i})">
+      <div class="mk-check">${done ? '✓' : ''}</div>
+      <div class="mk-main"><div class="mk-name">${esc(p.produto)}${tag ? ' <span class="mk-tag">✔ no carrinho</span>' : ''}</div><div class="mk-sub">${fmtQtd(q)}${isKg(p) ? ' kg' : ' un'} × ${fmt(pr)}${real ? ' <span style="color:var(--gold)">(preço pago)</span>' : ''}</div></div>
+      <button class="mk-price" onclick="event.stopPropagation();mkPreco(${i})" title="Toque para informar o preço real">${fmt(pr * q)}</button></div>`;
+}
+function mkCorpoHtml() {
+  const l = LISTAS.listas[LISTAS.atual], busca = _mkNorm(MK_BUSCA);
+  const falta = [], carr = [];
+  MK_ITENS.forEach((p, i) => {
+    if (busca && !_mkNorm(p.produto).includes(busca)) return;
+    (l.carrinho[p.produto] ? carr : falta).push([p, i]);
+  });
+  let h = '', catAtual = '';
+  falta.forEach(([p, i]) => {
+    if (p.cat !== catAtual) { h += `<div class="mk-cat" style="color:${CAT_COR[p.cat]}">● ${p.cat}</div>`; catAtual = p.cat; }
+    h += mkItemHtml(p, i, false);
+  });
+  if (!falta.length && !busca && carr.length) h += `<div class="mk-vazio">🎉 Tudo no carrinho!</div>`;
+  if (!falta.length && !carr.length) h += `<div class="mk-vazio">Nenhum produto encontrado para “${esc(MK_BUSCA)}”</div>`;
+  if (carr.length) {
+    if (busca) {
+      h += `<div class="mk-cat" style="color:var(--grn)">✔ No carrinho</div>` + carr.map(([p, i]) => mkItemHtml(p, i, true)).join('');
+    } else {
+      h += `<div class="mk-cart-h" onclick="mkAlterna()"><span>${MK_ABERTO ? '▾' : '▸'} No carrinho (${carr.length})</span><span style="font-size:11px;color:var(--t2)">${MK_ABERTO ? 'recolher' : 'toque para ver'}</span></div>`;
+      if (MK_ABERTO) h += carr.map(([p, i]) => mkItemHtml(p, i, false)).join('');
+    }
+  }
+  return h;
+}
+function mkAlterna() { MK_ABERTO = !MK_ABERTO; mkRenderCorpo(); }
+function mkBusca(v) { MK_BUSCA = v; mkRenderCorpo(); const x = document.getElementById('mk-x'); if (x) x.style.display = v ? '' : 'none'; }
+function mkLimpaBusca() { MK_BUSCA = ''; const i = document.getElementById('mk-busca'); if (i) { i.value = ''; i.focus(); } mkBusca(''); }
+function mkRenderCorpo() {
+  const ov = document.getElementById('mk-overlay'); if (!ov) return;
+  const b = ov.querySelector('.mk-body'); if (!b) return;
+  const topo = b.scrollTop; b.innerHTML = mkCorpoHtml(); b.scrollTop = topo;
+  mkRenderRodape();
+}
+function mkRenderRodape() {
   const ov = document.getElementById('mk-overlay'); if (!ov) return;
   const l = LISTAS.listas[LISTAS.atual];
-  const antes = ov.querySelector('.mk-body'), topo = antes ? antes.scrollTop : 0;
-  let prev = 0, cart = 0, cartPrev = 0, nCart = 0, body = '', catAtual = '';
-  MK_ITENS.forEach((p, i) => {
-    const q = LISTA[p.produto] || 0, pr = mkPrecoDe(p), done = !!l.carrinho[p.produto], real = l.precos[p.produto] > 0;
+  let prev = 0, cart = 0, cartPrev = 0, nCart = 0;
+  MK_ITENS.forEach(p => {
+    const q = LISTA[p.produto] || 0, pr = mkPrecoDe(p), done = !!l.carrinho[p.produto];
     prev += p.ultimoPreco * q;
     if (done) { nCart++; cart += pr * q; cartPrev += p.ultimoPreco * q; }
-    if (p.cat !== catAtual) { body += `<div class="mk-cat" style="color:${CAT_COR[p.cat]}">● ${p.cat}</div>`; catAtual = p.cat; }
-    body += `<div class="mk-item ${done ? 'done' : ''}" onclick="mkToggle(${i})">
-      <div class="mk-check">${done ? '✓' : ''}</div>
-      <div class="mk-main"><div class="mk-name">${esc(p.produto)}</div><div class="mk-sub">${fmtQtd(q)}${isKg(p) ? ' kg' : ' un'} × ${fmt(pr)}${real ? ' <span style="color:var(--gold)">(preço pago)</span>' : ''}</div></div>
-      <button class="mk-price" onclick="event.stopPropagation();mkPreco(${i})" title="Toque para informar o preço real">${fmt(pr * q)}</button></div>`;
   });
   const pct = MK_ITENS.length ? Math.round(nCart / MK_ITENS.length * 100) : 0;
   const dif = cart - cartPrev, estoura = cart > META;
-  ov.innerHTML = `
-    <div class="mk-head"><div style="min-width:0"><div style="font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🛒 ${esc(l.nome)}</div>
-      <div style="font-size:11px;color:var(--t2)">${nCart} de ${MK_ITENS.length} itens no carrinho</div></div>
-      <button class="btn-ghost" onclick="fechaMercado()">✕ Fechar</button></div>
-    <div style="height:4px;background:var(--s3)"><div style="height:100%;width:${pct}%;background:var(--grn);transition:width .2s"></div></div>
-    <div class="mk-body">${body}</div>
-    <div class="mk-foot">
+  const cnt = ov.querySelector('#mk-cnt'); if (cnt) cnt.textContent = `${nCart} de ${MK_ITENS.length} itens no carrinho`;
+  const bar = ov.querySelector('#mk-bar'); if (bar) bar.style.width = pct + '%';
+  const f = ov.querySelector('#mk-foot-info'); if (f) f.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:12px">
         <div><div class="kpi-lbl" style="margin:0 0 4px">No carrinho</div><div style="font-family:'Syne',sans-serif;font-size:26px;font-weight:700;color:${estoura ? 'var(--red)' : 'var(--grn)'}">${fmt(cart)}</div>
           ${Math.abs(dif) >= 0.01 ? `<div style="font-size:11px;color:${dif > 0 ? 'var(--red)' : 'var(--grn)'}">${dif > 0 ? '▲ ' : '▼ '}${fmt(Math.abs(dif))} ${dif > 0 ? 'acima' : 'abaixo'} do previsto</div>` : ''}</div>
         <div style="text-align:right"><div class="kpi-lbl" style="margin:0 0 4px">Lista prevista</div><div style="font-family:'DM Mono',monospace;font-size:15px;color:var(--txt)">${fmt(prev)}</div>
-          <div style="font-size:11px;color:${estoura ? 'var(--red)' : 'var(--t2)'}">meta ${fmt(META)}${estoura ? ' · estourou' : ''}</div></div></div>
+          <div style="font-size:11px;color:${estoura ? 'var(--red)' : 'var(--t2)'}">meta ${fmt(META)}${estoura ? ' · estourou' : ''}</div></div></div>`;
+}
+function renderMercadoModo() {
+  const ov = document.getElementById('mk-overlay'); if (!ov) return;
+  const l = LISTAS.listas[LISTAS.atual];
+  const antes = ov.querySelector('.mk-body'), topo = antes ? antes.scrollTop : 0;
+  const foco = document.activeElement && document.activeElement.id === 'mk-busca';
+  ov.innerHTML = `
+    <div class="mk-head"><div style="min-width:0"><div style="font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🛒 ${esc(l.nome)}</div>
+      <div id="mk-cnt" style="font-size:11px;color:var(--t2)"></div></div>
+      <button class="btn-ghost" onclick="fechaMercado()">✕ Fechar</button></div>
+    <div style="height:4px;background:var(--s3)"><div id="mk-bar" style="height:100%;width:0;background:var(--grn);transition:width .2s"></div></div>
+    <div class="mk-search"><span>🔍</span><input id="mk-busca" type="search" placeholder="Buscar produto..." autocomplete="off" value="${esc(MK_BUSCA)}" oninput="mkBusca(this.value)"><button id="mk-x" onclick="mkLimpaBusca()" style="${MK_BUSCA ? '' : 'display:none'}">✕</button></div>
+    <div class="mk-body"></div>
+    <div class="mk-foot">
+      <div id="mk-foot-info"></div>
       <div style="display:flex;gap:10px;margin-top:12px"><button class="btn-ghost" style="flex:1" onclick="mkLimpar()">↺ Desmarcar tudo</button><button class="btn-primary" style="flex:1" onclick="fechaMercado()">Concluir</button></div>
     </div>`;
-  const novo = ov.querySelector('.mk-body'); if (novo) novo.scrollTop = topo;
+  const b = ov.querySelector('.mk-body'); b.innerHTML = mkCorpoHtml(); b.scrollTop = topo;
+  mkRenderRodape();
+  if (foco) { const i = document.getElementById('mk-busca'); if (i) i.focus(); }
 }
-function mkToggle(i) { const p = MK_ITENS[i], l = LISTAS.listas[LISTAS.atual]; if (l.carrinho[p.produto]) delete l.carrinho[p.produto]; else l.carrinho[p.produto] = 1; saveLista(); renderMercadoModo(); }
+function mkToggle(i) { const p = MK_ITENS[i], l = LISTAS.listas[LISTAS.atual]; if (l.carrinho[p.produto]) delete l.carrinho[p.produto]; else l.carrinho[p.produto] = 1; saveLista(); mkRenderCorpo(); }
 function mkPreco(i) {
   const p = MK_ITENS[i], l = LISTAS.listas[LISTAS.atual];
   const r = prompt('Preço pago por ' + (isKg(p) ? 'kg' : 'unidade') + ' (R$). Deixe vazio para voltar ao previsto:', mkPrecoDe(p).toFixed(2).replace('.', ','));
   if (r === null) return;
   const v = parseFloat(String(r).replace(',', '.'));
   if (v > 0) { l.precos[p.produto] = v; l.carrinho[p.produto] = 1; } else delete l.precos[p.produto];
-  saveLista(); renderMercadoModo();
+  saveLista(); mkRenderCorpo();
 }
 function mkLimpar() { const l = LISTAS.listas[LISTAS.atual]; l.carrinho = {}; l.precos = {}; saveLista(); renderMercadoModo(); }
 
