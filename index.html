@@ -3473,12 +3473,12 @@ function abreAvulso(mes, ano) {
   if (mes === undefined) { mes = h.getMonth(); ano = h.getFullYear(); }
   const brl = v => 'R$ ' + v.toFixed(2).replace('.', ',');
   const { key } = mesChaveDe(ano, mes);
-  const exist = DB[key] ? DB[key].items.map((it, i) => ({ it, i })).filter(x => x.it.avulso) : [];
+  const exist = DB[key] ? DB[key].items.map((it, i) => ({ it, i })).filter(x => x.it.avulso || x.it.desconto) : [];
   const mercs = [...new Set(Object.values(DB).flatMap(d => d.items.map(i => i.mercado)).filter(Boolean))];
   const prods = [...new Set(Object.values(DB).flatMap(d => d.items.map(i => i.produto)).filter(_produtoValido))].sort();
   const mesOpts = _MES_NOME.map((n, i) => `<option value="${i}" ${i === mes ? 'selected' : ''}>${_MES_ABR[i]}</option>`).join('');
   const inp = 'width:100%;margin-top:3px;background:var(--s2);border:1px solid var(--bd2);border-radius:6px;color:var(--txt);padding:8px;font-size:16px';
-  const lista = exist.length ? `<div style="font-size:11px;color:var(--t2);margin:12px 0 4px">Itens avulsos já lançados neste mês</div>` + exist.map(x => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;margin-bottom:4px;font-size:12px"><span style="min-width:0;word-break:break-word">${esc(x.it.produto)}${x.it.mercado ? ' · ' + esc(x.it.mercado) : ''}</span><span style="font-family:'DM Mono',monospace;white-space:nowrap">${brl(x.it.valor)} <button class="cat-edit" onclick="removeAvulso('${key.replace(/'/g, "\\'")}',${x.i},${mes},${ano})" title="Remover">✕</button></span></div>`).join('') : '';
+  const lista = exist.length ? `<div style="font-size:11px;color:var(--t2);margin:12px 0 4px">Avulsos e descontos já lançados neste mês</div>` + exist.map(x => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--bd);border-radius:6px;margin-bottom:4px;font-size:12px"><span style="min-width:0;word-break:break-word">${x.it.desconto ? '➖ Desconto' : esc(x.it.produto)}${x.it.mercado ? ' · ' + esc(x.it.mercado) : ''}</span><span style="font-family:'DM Mono',monospace;white-space:nowrap">${brl(x.it.valor)} <button class="cat-edit" onclick="removeAvulso('${key.replace(/'/g, "\\'")}',${x.i},${mes},${ano})" title="Remover">✕</button></span></div>`).join('') : '';
   _ovNota(`
     <div style="font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:var(--gold);margin-bottom:8px">➕ Item avulso (sem nota)</div>
     <div style="font-size:12px;color:var(--t1);line-height:1.6;margin-bottom:12px">Para um produto comprado fora do mercado ou sem nota. Ele entra no total do mês, nas categorias e no histórico do produto.</div>
@@ -3486,6 +3486,7 @@ function abreAvulso(mes, ano) {
       <label style="font-size:11px;color:var(--t2);flex:1">Mês<select id="av-mes" onchange="abreAvulso(+this.value, +document.getElementById('av-ano').value)" style="${inp}">${mesOpts}</select></label>
       <label style="font-size:11px;color:var(--t2);width:90px">Ano<input id="av-ano" type="number" value="${ano}" onchange="abreAvulso(+document.getElementById('av-mes').value, +this.value)" style="${inp}"></label>
     </div>
+    <label style="font-size:13px;color:var(--gold);display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer"><input type="checkbox" id="av-desc" onchange="document.getElementById('av-prod').disabled=this.checked;document.getElementById('av-qtd').disabled=this.checked"> ➖ Isto é um desconto (subtrai do total do mês)</label>
     <label style="font-size:11px;color:var(--t2);display:block;margin-bottom:10px">Produto<input id="av-prod" list="av-prods" autocomplete="off" placeholder="ex.: Pão de queijo" style="${inp}"><datalist id="av-prods">${prods.map(m => `<option value="${esc(m)}">`).join('')}</datalist></label>
     <div style="display:flex;gap:8px;margin-bottom:10px">
       <label style="font-size:11px;color:var(--t2);flex:1">Quantidade<input id="av-qtd" inputmode="decimal" value="1" style="${inp}"></label>
@@ -3504,6 +3505,18 @@ function gravaAvulso() {
   const v = _num(document.getElementById('av-val').value);
   const un = document.getElementById('av-un').value;
   const merc = titleMercado(document.getElementById('av-merc').value);
+  const eDesc = document.getElementById('av-desc').checked;
+  if (eDesc) {
+    if (!(v > 0)) { showToast('⚠ Digite o valor do desconto'); return; }
+    if (!(ano >= 2000 && ano <= 2100)) { showToast('⚠ Ano inválido'); return; }
+    const { key, label } = mesChaveDe(ano, mes);
+    if (!DB[key]) DB[key] = { label, total: 0, count: 0, items: [] };
+    const dd = { produto: DESCONTO_NOME, qtd: 1, un: 'UN', valor: -Math.round(v * 100) / 100, desconto: true }; if (merc) dd.mercado = merc;
+    DB[key].items.push(dd); _recalcMes(key);
+    saveToStorage(); remapTudo(); buildSidebar(); showOverview();
+    showToast('✔ Desconto de R$ ' + v.toFixed(2).replace('.', ',') + ' lançado em ' + label);
+    abreAvulso(mes, ano); return;
+  }
   if (!nome) { showToast('⚠ Digite o nome do produto'); return; }
   if (!_produtoValido(nome)) { showToast('⚠ Nome de produto inválido'); return; }
   if (!(v > 0)) { showToast('⚠ Digite o valor pago'); return; }
@@ -3518,7 +3531,7 @@ function gravaAvulso() {
   abreAvulso(mes, ano);
 }
 function removeAvulso(key, idx, mes, ano) {
-  const d = DB[key]; if (!d || !d.items[idx] || !d.items[idx].avulso) return;
+  const d = DB[key]; if (!d || !d.items[idx] || !(d.items[idx].avulso || d.items[idx].desconto)) return;
   d.items.splice(idx, 1);
   if (!d.items.length) { delete DB[key]; const i = MONTHS_ORDER.indexOf(key); if (i >= 0) MONTHS_ORDER.splice(i, 1); } else _recalcMes(key);
   saveToStorage(); remapTudo(); buildSidebar(); showOverview(); abreAvulso(mes, ano);
