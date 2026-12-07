@@ -2907,6 +2907,7 @@ function renderMonth() {
 
   document.getElementById('main-content').innerHTML = `
     ${alertHTML}
+    <div style="display:flex;justify-content:flex-end;margin-bottom:10px"><button class="btn-ghost" style="color:var(--red);border-color:var(--red)" onclick="abreExcluiMes()">🗑 Excluir este mês</button></div>
     <div class="kpi-grid">
       <div class="kpi gold">
         <div class="kpi-lbl">Total do Mês</div>
@@ -3535,6 +3536,24 @@ function removeAvulso(key, idx, mes, ano) {
   d.items.splice(idx, 1);
   if (!d.items.length) { delete DB[key]; const i = MONTHS_ORDER.indexOf(key); if (i >= 0) MONTHS_ORDER.splice(i, 1); } else _recalcMes(key);
   saveToStorage(); remapTudo(); buildSidebar(); showOverview(); abreAvulso(mes, ano);
+}
+// ── EXCLUIR MÊS ───────────────────────────────────────────────────
+function abreExcluiMes() {
+  const k = currentMonth, d = DB[k]; if (!d) return;
+  _ovNota(`
+    <div style="font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:var(--red);margin-bottom:8px">🗑 Excluir ${esc(d.label)}?</div>
+    <div style="font-size:13px;color:var(--t1);line-height:1.6;margin-bottom:14px">Serão apagados <b>${d.count} itens</b> (${fmt(d.total)}), incluindo lançamentos avulsos e descontos. As notas deste mês poderão ser importadas de novo.<br><br><span style="color:var(--gold)">Dica: clique em Backup antes, para poder restaurar se mudar de ideia.</span></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn-ghost" onclick="document.getElementById('nota-ov').remove()">Cancelar</button><button class="btn-primary" style="background:var(--red);color:#fff" onclick="excluiMes()">Excluir mês</button></div>`);
+}
+function excluiMes() {
+  const k = currentMonth, d = DB[k]; if (!d) return;
+  const label = d.label;
+  delete DB[k];
+  const i = MONTHS_ORDER.indexOf(k); if (i >= 0) MONTHS_ORDER.splice(i, 1);
+  saveToStorage(); remapTudo();
+  const ov = document.getElementById('nota-ov'); if (ov) ov.remove();
+  currentMonth = null; buildSidebar(); showOverview();
+  showToast('✔ ' + label + ' excluído');
 }
 function _recalcMes(key) {
   const d = DB[key];
