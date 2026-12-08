@@ -153,6 +153,24 @@ main{padding:24px 28px;overflow-x:hidden}
 .panel-meta{font-family:'Inter',sans-serif;font-size:11px;color:var(--t2);font-weight:400;margin-left:auto}
 
 /* ── LINE CHART SVG ── */
+.ov-range{margin-left:auto;display:inline-flex;gap:4px}
+.ov-range button{background:var(--s2);border:1px solid var(--bd);color:var(--t1);border-radius:6px;padding:3px 10px;font-size:11px;font-family:'DM Mono',monospace;cursor:pointer}
+.ov-range button.on{background:var(--gold);border-color:var(--gold);color:#08090d;font-weight:700}
+.ovb-wrap{margin-top:14px}
+.ovb-plot{position:relative;overflow-x:auto;overflow-y:hidden}
+.ovb-cols{display:flex;align-items:flex-end;gap:6px;height:100%;min-width:100%;padding-top:0}
+.ovb-col{flex:1;min-width:30px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;cursor:pointer;height:100%}
+.ovb-bar{width:100%;max-width:46px;border-radius:5px 5px 0 0;opacity:.9;transition:opacity .15s}
+.ovb-col:hover .ovb-bar{opacity:1;filter:brightness(1.15)}
+.ovb-bar span{display:block;text-align:center;font-family:'DM Mono',monospace;font-size:10px;font-weight:700;color:#08090d;padding-top:4px}
+.ovb-mes.ult{color:var(--txt);font-weight:700}
+.ovb-mes{font-family:'DM Mono',monospace;font-size:11px;color:var(--t2);margin-top:6px}
+.ovb-ano{font-family:'DM Mono',monospace;font-size:9px;color:var(--t3);height:12px}
+.ovb-avg{position:absolute;left:0;right:0;border-top:1.5px dashed var(--blue);pointer-events:none;z-index:2}
+.ovb-avg span{position:absolute;left:0;top:-16px;font-family:'DM Mono',monospace;font-size:10px;color:var(--blue);background:var(--s1);padding:0 4px}
+.ovb-leg{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:11px;color:var(--t2)}
+@media (max-width:800px){.ovb-cols{gap:3px}.ovb-col{min-width:23px}.ovb-bar span{font-size:8px;letter-spacing:-.5px;padding-top:3px}.ovb-mes{font-size:9px}.ov-range button{padding:3px 8px}}
+.ovb-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .linechart-wrap{position:relative;margin-top:20px}
 #line-svg{width:100%;display:block;cursor:crosshair}
 .chart-tooltip{
@@ -2483,6 +2501,35 @@ function renderVazio() {
     </div></div>`;
   return true;
 }
+// ── GRÁFICO DE BARRAS DA VISÃO GERAL ──────────────────────────────
+let OV_RANGE = 12;
+function ovRange(n) { OV_RANGE = n; renderOverview(); }
+function ovBarras() {
+  const all = getActiveMonths(); if (!all.length) return '';
+  const avg = all.reduce((a, k) => a + DB[k].total, 0) / all.length;
+  const ms = OV_RANGE ? all.slice(-OV_RANGE) : all;
+  const tot = ms.map(k => DB[k].total);
+  const mx = Math.max(...tot, avg) * 1.12 || 1;
+  const H = 170, mAbr = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  let anoAnt = '';
+  const cols = ms.map((k, i) => {
+    const lb = DB[k].label || '', m = lb.match(/^(\w{3})\/(\d\d)$/);
+    const mes = m ? m[1] : lb, ano = m ? '20' + m[2] : '';
+    const mostraAno = ano && (ano !== anoAnt); anoAnt = ano || anoAnt;
+    const acima = tot[i] > avg, ult = i === ms.length - 1;
+    const h = Math.max(22, Math.round(tot[i] / mx * H));
+    const dv = tot[i] - avg;
+    const tip = `${lb} — ${fmt(tot[i])} (${dv >= 0 ? '+' : '−'}${fmt(Math.abs(dv))} vs média)`;
+    return `<div class="ovb-col" onclick="selectMonth('${k.replace(/'/g, "\\'")}')" title="${esc(tip)}">
+      <div class="ovb-bar" style="height:${h}px;background:${acima ? 'var(--gold)' : 'var(--teal)'}${ult ? ';outline:2px solid var(--txt)' : ''}"><span>${Math.round(tot[i]).toLocaleString('pt-BR')}</span></div>
+      <div class="ovb-mes${ult ? ' ult' : ''}">${mes}</div><div class="ovb-ano">${mostraAno ? ano : ''}</div></div>`;
+  }).join('');
+  const ay = Math.round(avg / mx * H);
+  return `<div class="ovb-wrap"><div class="ovb-plot" style="height:${H + 34}px">
+      <div class="ovb-avg" style="bottom:${ay + 46}px;z-index:3"><span>média ${fmt(avg)}</span></div>
+      <div class="ovb-cols">${cols}</div></div>
+    <div class="ovb-leg"><span><i style="background:var(--gold)"></i>acima da média</span><span><i style="background:var(--teal)"></i>abaixo da média</span><span style="color:var(--t3)">toque numa barra para abrir o mês</span></div></div>`;
+}
 function renderOverview() {
   if (renderVazio()) return;
   const months = getActiveMonths();
@@ -2576,11 +2623,9 @@ function renderOverview() {
     </div>
 
     <div class="panel">
-      <div class="panel-title"><div class="pip"></div>Evolução do Gasto Mensal <span class="panel-meta">linha = média histórica</span></div>
-      <div class="linechart-wrap">
-        ${miniSVG}
-        <div class="chart-tooltip" id="ctt"></div>
-      </div>
+      <div class="panel-title"><div class="pip"></div>Evolução do Gasto Mensal
+        <span class="ov-range">${[[6,'6m'],[12,'12m'],[0,'Tudo']].map(([n,t]) => `<button class="${OV_RANGE === n ? 'on' : ''}" onclick="ovRange(${n})">${t}</button>`).join('')}</span></div>
+      <div id="ov-graf">${ovBarras()}</div>
     </div>
 
     <div class="dual">
