@@ -171,6 +171,18 @@ main{padding:24px 28px;overflow-x:hidden}
 .ovb-leg{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;font-size:11px;color:var(--t2)}
 @media (max-width:800px){.ovb-cols{gap:3px}.ovb-col{min-width:23px}.ovb-bar span{font-size:8px;letter-spacing:-.5px;padding-top:3px}.ovb-mes{font-size:9px}.ov-range button{padding:3px 8px}}
 .ovb-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.sug-item{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(37,44,64,.5)}
+.sug-item:last-of-type{border-bottom:0}
+.pr-search{display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--s1);border:1px solid var(--bd2);border-radius:10px;margin-bottom:14px;max-width:520px}
+.pr-search input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--txt);font-size:16px;padding:11px 0;font-family:inherit}
+.pr-item{display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid rgba(37,44,64,.5);cursor:pointer}
+.pr-item:last-child{border-bottom:0}.pr-item:hover{background:var(--s2)}
+.pr-nome{flex:1;min-width:0;font-size:13px;color:var(--txt);word-break:break-word}
+.pr-sub{font-family:'DM Mono',monospace;font-size:10px;color:var(--t2);margin-top:2px}
+.pr-val{font-family:'DM Mono',monospace;font-size:13px;color:var(--txt);white-space:nowrap}.pr-val span{font-size:10px;color:var(--t2)}
+.pr-d{min-width:62px;text-align:right}
+.pr-merc{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid rgba(37,44,64,.5);font-size:13px}
+.pr-merc:last-child{border-bottom:0}.pr-merc small{color:var(--t2)}
 .linechart-wrap{position:relative;margin-top:20px}
 #line-svg{width:100%;display:block;cursor:crosshair}
 .chart-tooltip{
@@ -480,6 +492,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     <button class="sb-special" onclick="showMercados()" style="color:var(--teal)">
       <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>
       Comparar Mercados
+    </button>
+    <button class="sb-special" onclick="showPrecos()" style="color:var(--gold)">
+      <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>
+      Histórico de Preços
     </button>
     <button class="sb-special" onclick="abreMercado()" style="color:var(--gold)">
       <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6"/></svg>
@@ -1577,6 +1593,8 @@ function renderLista() {
       <div class="kpi red"><div class="kpi-lbl">Alertas de preço</div><div class="kpi-val red" id="ls-alert">0</div><div class="kpi-sub" id="ls-alert-sub">na sua lista</div></div>
     </div>
 
+    <div class="panel" id="ls-sug" style="display:none;margin-bottom:14px"></div>
+
     <div id="ls-cats" style="display:none;flex-wrap:wrap;gap:8px;margin:-6px 0 16px"></div>
 
     <div class="panel" id="ls-novo" style="display:none;padding:14px 18px;margin-bottom:14px">
@@ -1619,6 +1637,55 @@ function renderLista() {
   updateLista(); essPreview();
 }
 
+// ── LISTA INTELIGENTE: sugestões de reposição ─────────────────────
+let SUG_ABERTO = true;
+function sugCalcula() {
+  const hoje = new Date(), mesHoje = hoje.getFullYear() * 12 + hoje.getMonth();
+  const por = {};   // produto -> meses (número absoluto) em que foi comprado
+  MONTHS_ORDER.filter(k => DB[k]).forEach(k => {
+    const n = _ordMes(k); if (n >= 1e9) return;
+    const vistos = new Set();
+    DB[k].items.forEach(it => { if (_produtoValido(it.produto)) vistos.add(canon(it.produto)); });
+    vistos.forEach(nome => (por[nome] = por[nome] || []).push(n));
+  });
+  const out = [];
+  Object.entries(por).forEach(([nome, ms]) => {
+    const p = PROD_POR_NOME[nome]; if (!p || p.extra) return;
+    ms = [...new Set(ms)].sort((a, b) => a - b);
+    if (ms.length < 3) return;                              // poucos dados para saber o ritmo
+    const gaps = []; for (let i = 1; i < ms.length; i++) gaps.push(ms[i] - ms[i - 1]);
+    const gs = gaps.slice().sort((a, b) => a - b);
+    const mediana = gs.length % 2 ? gs[(gs.length - 1) / 2] : (gs[gs.length / 2 - 1] + gs[gs.length / 2]) / 2;
+    if (mediana > 6) return;                                // item raro, não dá para prever
+    const desde = mesHoje - ms[ms.length - 1];
+    if (desde < 1) return;                                  // já comprou neste mês
+    const ritmo = Math.max(1, Math.round(mediana));
+    if (desde < ritmo) return;                              // ainda não chegou a hora
+    if (desde > Math.max(3, ritmo * 2)) return;             // parou de comprar há muito tempo
+    out.push({ p, ritmo, desde, atraso: desde / ritmo, n: ms.length });
+  });
+  out.sort((a, b) => b.n - a.n || a.atraso - b.atraso || a.p.produto.localeCompare(b.p.produto));   // primeiro o que você mais compra
+  return out;
+}
+function sugRender() {
+  const box = document.getElementById('ls-sug'); if (!box) return;
+  const todas = sugCalcula().filter(x => !(LISTA[x.p.produto] > 0));
+  if (!todas.length) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  const lim = todas.slice(0, 12);
+  const txtRitmo = r => r === 1 ? 'todo mês' : 'a cada ~' + r + ' meses';
+  box.innerHTML = `<div class="panel-title" style="cursor:pointer;margin-bottom:${SUG_ABERTO ? 12 : 0}px" onclick="SUG_ABERTO=!SUG_ABERTO;sugRender()"><div class="pip" style="background:var(--gold)"></div>💡 Hora de repor <span style="font-weight:400;color:var(--t2);font-size:12px">· ${todas.length} sugest${todas.length > 1 ? 'ões' : 'ão'}</span><span class="panel-meta">${SUG_ABERTO ? '▾ recolher' : '▸ ver'}</span></div>` +
+    (SUG_ABERTO ? `<div style="font-size:11px;color:var(--t2);margin-bottom:10px">Itens que você costuma comprar e que já passaram do seu ritmo normal de recompra (calculado por mês).</div>
+    ${lim.map(x => `<div class="sug-item"><div style="flex:1;min-width:0"><div class="pr-nome">${esc(x.p.produto)}</div><div class="pr-sub">${txtRitmo(x.ritmo)} · última em ${esc(x.p.ultimoMes)} (há ${x.desde} ${x.desde > 1 ? 'meses' : 'mês'})</div></div><div class="pr-val" style="margin-right:6px">${fmt(x.p.ultimoPreco)}<span>${isKg(x.p) ? '/kg' : '/un'}</span></div><button class="sort-pill" data-p="${esc(x.p.produto)}" onclick="sugAdd(this.dataset.p)">+ Adicionar</button></div>`).join('')}
+    <div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="btn-ghost" onclick="sugAddTodas()">Adicionar ${lim.length === todas.length ? 'todos' : 'os ' + lim.length + ' primeiros'}</button></div>` : '');
+}
+function sugAdd(nome) { const p = PROD_POR_NOME[nome]; if (!p) return; LISTA[nome] = qtdSugerida(p); saveLista(); updateLista(); showToast('✔ ' + nome + ' adicionado'); }
+function sugAddTodas() {
+  const lim = sugCalcula().filter(x => !(LISTA[x.p.produto] > 0)).slice(0, 12);
+  lim.forEach(x => { LISTA[x.p.produto] = qtdSugerida(x.p); });
+  saveLista(); updateLista(); showToast('✔ ' + lim.length + ' itens adicionados');
+}
+
 function setListaOrdem(o) { listaOrdem = o; updateLista(); }
 
 function updateLista() {
@@ -1633,6 +1700,7 @@ function updateLista() {
 
   const body = document.getElementById('ls-body');
   if (!body) return;
+  try { sugRender(); } catch (e) { console.warn(e); }
   body.innerHTML = rows.map(p => {
     const qtd = LISTA[p.produto] || 0, on = qtd > 0;
     return `<tr style="${on ? 'background:rgba(245,200,66,.05)' : ''}">
@@ -2309,6 +2377,99 @@ function renderCategorias() {
         <div style="font-size:11px;color:var(--t2);margin-top:12px">Produto na categoria errada? Clique em <b>✎ mover</b>.${nOvr ? ` · ${nOvr} ajuste(s) seu(s) · <a href="#" style="color:var(--gold)" onclick="desfazerAjustesCat();return false">desfazer todos</a>` : ''}</div>
       </div>
     </div>`;
+}
+
+// ── HISTÓRICO DE PREÇOS POR PRODUTO ───────────────────────────────
+let PR_SEL = '', PR_Q = '';
+function showPrecos(nome) { currentMonth = null; currentView = 'precos'; if (nome !== undefined) PR_SEL = nome; buildSidebar(); renderPrecos(); }
+function prCompras(nome) {
+  const out = [];
+  MONTHS_ORDER.filter(k => DB[k]).forEach(k => {
+    const por = {};
+    DB[k].items.forEach(it => {
+      if (!_produtoValido(it.produto) || canon(it.produto) !== nome) return;
+      const m = it.mercado || '';
+      const o = por[m] || (por[m] = { v: 0, q: 0 });
+      o.v += it.valor; o.q += _qtdItem(it);
+    });
+    Object.entries(por).forEach(([m, o]) => { if (o.q > 0) out.push({ k, label: DB[k].label, merc: m, preco: o.v / o.q, qtd: o.q, valor: o.v }); });
+  });
+  return out;
+}
+function prNorm(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+function renderPrecos() {
+  if (renderVazio()) return;
+  buildListaProds();
+  const main = document.getElementById('main-content');
+  const head = `<div style="margin-bottom:16px"><div style="font-family:'Syne',sans-serif;font-size:20px;font-weight:700;color:var(--txt)">Histórico de Preços</div>
+    <div style="font-size:12px;color:var(--t2);margin-top:3px">Veja quanto cada produto custou em cada compra e em cada mercado.</div></div>
+    <div class="pr-search"><span>🔍</span><input id="pr-q" type="search" placeholder="Buscar produto..." autocomplete="off" value="${esc(PR_Q)}" oninput="prBusca(this.value)"></div>
+    <div id="pr-corpo"></div>`;
+  main.innerHTML = head;
+  prCorpo();
+}
+function prBusca(v) { PR_Q = v; PR_SEL = ''; prCorpo(); }
+function prEscolhe(i) { PR_SEL = PRODS_LISTA_VIS[i]; prCorpo(); const m = document.getElementById('pr-corpo'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+let PRODS_LISTA_VIS = [];
+function prLinha(p, i) {
+  const un = isKg(p) ? '/kg' : '/un';
+  const d = p.delta === null ? '' : (Math.abs(p.delta) < 0.005 ? '<span class="kpi-badge nu">=</span>' : p.delta > 0 ? `<span class="kpi-badge up">▲ +${Math.round(p.delta * 100)}%</span>` : `<span class="kpi-badge dn">▼ ${Math.round(p.delta * 100)}%</span>`);
+  return `<div class="pr-item" onclick="prEscolhe(${i})"><div class="pr-nome">${esc(p.produto)}<div class="pr-sub">${p.precos.length} compra${p.precos.length > 1 ? 's' : ''} · última em ${esc(p.ultimoMes || '—')}</div></div><div class="pr-val">${fmt(p.ultimoPreco)}<span>${un}</span></div><div class="pr-d">${d}</div></div>`;
+}
+function prCorpo() {
+  const box = document.getElementById('pr-corpo'); if (!box) return;
+  const hist = LISTA_PRODS.filter(p => p.precos.length > 0);
+  const q = prNorm(PR_Q);
+  if (PR_SEL && PROD_POR_NOME[PR_SEL]) { box.innerHTML = prDetalhe(PR_SEL); return; }
+  let h = '';
+  if (q) {
+    const r = hist.filter(p => prNorm(p.produto).includes(q)).slice(0, 40);
+    PRODS_LISTA_VIS = r.map(p => p.produto);
+    h = r.length ? `<div class="panel" style="padding:6px 14px">${r.map((p, i) => prLinha(p, i)).join('')}</div>` : `<div class="panel" style="color:var(--t2);font-size:13px">Nenhum produto encontrado para “${esc(PR_Q)}”.</div>`;
+  } else {
+    const com = hist.filter(p => p.precos.length >= 3 && p.delta !== null);
+    const altas = [...com].filter(p => p.delta > 0.03).sort((a, b) => b.delta - a.delta).slice(0, 8);
+    const quedas = [...com].filter(p => p.delta < -0.03).sort((a, b) => a.delta - b.delta).slice(0, 8);
+    PRODS_LISTA_VIS = [...altas, ...quedas].map(p => p.produto);
+    const bloco = (tit, cor, arr, ini) => `<div class="panel" style="margin-bottom:0"><div class="panel-title"><div class="pip" style="background:${cor}"></div>${tit}</div>${arr.length ? arr.map((p, i) => prLinha(p, ini + i)).join('') : '<div style="color:var(--t2);font-size:12px">Nada relevante por enquanto.</div>'}</div>`;
+    h = `<div class="dual">${bloco('Maiores altas (última compra vs. o que você pagava)', 'var(--red)', altas, 0)}${bloco('Maiores quedas', 'var(--grn)', quedas, altas.length)}</div>
+      <div style="font-size:11px;color:var(--t2);margin-top:12px">Considera produtos com 3 compras ou mais. Digite o nome na busca para ver qualquer produto.</div>`;
+  }
+  box.innerHTML = h;
+}
+function prDetalhe(nome) {
+  const p = PROD_POR_NOME[nome], cs = prCompras(nome), un = isKg(p) ? '/kg' : '/un';
+  if (!cs.length) return `<div class="panel" style="color:var(--t2);font-size:13px">Sem compras registradas para este produto. <button class="btn-ghost" onclick="PR_SEL='';prCorpo()">‹ Voltar</button></div>`;
+  const pr = cs.map(c => c.preco), ult = pr[pr.length - 1];
+  const med = pr.reduce((a, b) => a + b, 0) / pr.length, mn = Math.min(...pr), mx = Math.max(...pr);
+  const iMn = pr.indexOf(mn), iMx = pr.indexOf(mx);
+  const ant = pr.length > 1 ? pr.slice(0, -1).reduce((a, b) => a + b, 0) / (pr.length - 1) : null;
+  const dUlt = ant ? pct(ult, ant) : null;
+  // mercados
+  const pm = {}; cs.forEach(c => { if (c.merc) { const o = pm[c.merc] || (pm[c.merc] = { v: 0, q: 0, n: 0 }); o.v += c.valor; o.q += c.qtd; o.n++; } });
+  const mercs = Object.entries(pm).map(([m, o]) => ({ m, preco: o.v / o.q, n: o.n })).sort((a, b) => a.preco - b.preco);
+  const mercHtml = mercs.length >= 2 ? `<div class="panel"><div class="panel-title"><div class="pip" style="background:var(--teal)"></div>Por mercado (preço médio)</div>${mercs.map((x, i) => `<div class="pr-merc"><span>${i === 0 ? '🏆 ' : ''}${esc(x.m)} <small>(${x.n}×)</small></span><span style="font-family:'DM Mono',monospace;color:${i === 0 ? 'var(--grn)' : 'var(--txt)'}">${fmt(x.preco)}${un}${i > 0 ? ` <small style="color:var(--red)">+${Math.round((x.preco / mercs[0].preco - 1) * 100)}%</small>` : ''}</span></div>`).join('')}</div>` : '';
+  // gráfico
+  const W = 600, H = 150, pl = 8, pr_ = 8, pt = 22, pb = 24, n = cs.length;
+  const lo = Math.min(mn, med) * 0.9, hi = Math.max(mx, med) * 1.08, rg = (hi - lo) || 1;
+  const X = i => n === 1 ? W / 2 : pl + i * (W - pl - pr_) / (n - 1), Y = v => pt + (1 - (v - lo) / rg) * (H - pt - pb);
+  const linha = cs.map((c, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(c.preco).toFixed(1)).join(' ');
+  const passo = Math.max(1, Math.ceil(n / 8));
+  const pts = cs.map((c, i) => `<circle cx="${X(i).toFixed(1)}" cy="${Y(c.preco).toFixed(1)}" r="${i === n - 1 ? 5 : 3.5}" fill="${i === iMn ? 'var(--grn)' : i === iMx ? 'var(--red)' : 'var(--gold)'}"><title>${esc(c.label + (c.merc ? ' · ' + c.merc : '') + ' — ' + fmt(c.preco) + un)}</title></circle>` +
+    (i % passo === 0 || i === n - 1 ? `<text x="${X(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--t2)" font-family="DM Mono,monospace">${esc(c.label)}</text>` : '')).join('');
+  const svg = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:760px;height:auto;display:block;margin:0 auto"><line x1="${pl}" x2="${W - pr_}" y1="${Y(med).toFixed(1)}" y2="${Y(med).toFixed(1)}" stroke="var(--blue)" stroke-dasharray="4 4" stroke-width="1"/><text x="${pl}" y="${(Y(med) - 4).toFixed(1)}" font-size="10" fill="var(--blue)" font-family="DM Mono,monospace">média ${fmt(med)}</text>${n > 1 ? `<path d="${linha}" fill="none" stroke="var(--gold)" stroke-width="2" stroke-linejoin="round"/>` : ''}${pts}</svg>`;
+  const linhas = cs.map((c, i) => { const prev = i ? cs[i - 1].preco : null; const dv = prev ? (c.preco / prev - 1) : null;
+    return `<tr><td>${esc(c.label)}</td><td>${esc(c.merc || '—')}</td><td style="text-align:right">${fmtQtd(c.qtd)}${isKg(p) ? ' kg' : ' un'}</td><td style="text-align:right;font-family:'DM Mono',monospace">${fmt(c.preco)}</td><td style="text-align:right">${dv === null ? '' : Math.abs(dv) < 0.005 ? '=' : `<span style="color:${dv > 0 ? 'var(--red)' : 'var(--grn)'}">${dv > 0 ? '▲ +' : '▼ '}${Math.round(dv * 100)}%</span>`}</td></tr>`; }).reverse().join('');
+  return `<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap"><button class="btn-ghost" onclick="PR_SEL='';prCorpo()">‹ Voltar</button><div style="font-family:'Syne',sans-serif;font-size:18px;font-weight:700;color:var(--txt)">${esc(nome)}</div></div>
+    <div class="kpi-grid">
+      <div class="kpi gold"><div class="kpi-lbl">Último preço</div><div class="kpi-val gold" style="font-size:22px">${fmt(ult)}<span style="font-size:12px">${un}</span></div><div class="kpi-sub">${badge(dUlt)} vs. média anterior</div></div>
+      <div class="kpi blue"><div class="kpi-lbl">Preço médio</div><div class="kpi-val blue" style="font-size:22px">${fmt(med)}</div><div class="kpi-sub">${n} compra${n > 1 ? 's' : ''}</div></div>
+      <div class="kpi teal"><div class="kpi-lbl">Menor preço</div><div class="kpi-val teal" style="font-size:22px">${fmt(mn)}</div><div class="kpi-sub">${esc(cs[iMn].label)}${cs[iMn].merc ? ' · ' + esc(cs[iMn].merc) : ''}</div></div>
+      <div class="kpi red"><div class="kpi-lbl">Maior preço</div><div class="kpi-val red" style="font-size:22px">${fmt(mx)}</div><div class="kpi-sub">${esc(cs[iMx].label)}${cs[iMx].merc ? ' · ' + esc(cs[iMx].merc) : ''}</div></div>
+    </div>
+    <div class="panel"><div class="panel-title"><div class="pip"></div>Preço ${isKg(p) ? 'por kg' : 'por unidade'} em cada compra</div>${svg}</div>
+    ${mercHtml}
+    <div class="tbl-wrap"><table class="main-tbl"><thead><tr><th>Mês</th><th>Mercado</th><th style="text-align:right">Qtd</th><th style="text-align:right">Preço${un}</th><th style="text-align:right">Variação</th></tr></thead><tbody>${linhas}</tbody></table></div>`;
 }
 
 // ── MODO MERCADO (tela cheia, para usar no celular) ───────────────
@@ -3763,7 +3924,7 @@ function sbRerender() {
   try {
     if (v === 'month' && currentMonth && DB[currentMonth]) renderMonth();
     else if (v === 'trend') renderTrend(); else if (v === 'meta') renderMeta(); else if (v === 'comparador') renderComparador();
-    else if (v === 'lista') renderLista(); else if (v === 'nomes') renderNomes(); else if (v === 'mercados') renderMercados(); else if (v === 'categorias') renderCategorias();
+    else if (v === 'lista') renderLista(); else if (v === 'nomes') renderNomes(); else if (v === 'mercados') renderMercados(); else if (v === 'categorias') renderCategorias(); else if (v === 'precos') renderPrecos();
     else { currentView = 'overview'; currentMonth = null; renderOverview(); }
   } catch (e) { console.warn(e); }
 }
